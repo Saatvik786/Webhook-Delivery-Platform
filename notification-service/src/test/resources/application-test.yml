@@ -1,0 +1,20 @@
+eureka:
+  client:
+    enabled: false
+    register-with-eureka: false
+    fetch-registry: false
+
+management:
+  tracing:
+    enabled: false
+    export:
+      zipkin:
+        enabled: false
+
+spring:
+  mail:
+    host: 127.0.0.1
+    properties:
+      mail:
+        smtp:
+          auth: false

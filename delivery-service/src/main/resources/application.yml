@@ -1,0 +1,86 @@
+spring:
+  application:
+    name: delivery-service
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${DELIVERY_DB:delivery_db}
+    username: ${POSTGRES_USER:webhook}
+    password: ${POSTGRES_PASSWORD:change-me}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_DELIVERY_USER:${RABBITMQ_USER:webhook}}
+    password: ${RABBITMQ_DELIVERY_PASSWORD:${RABBITMQ_PASSWORD:change-me}}
+    virtual-host: ${RABBITMQ_VHOST:/}
+    listener:
+      simple:
+        default-requeue-rejected: true
+        prefetch: 1
+
+server:
+  port: ${DELIVERY_SERVICE_PORT:8084}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_CLIENT_SERVICEURL_DEFAULTZONE:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+  tracing:
+    enabled: ${TRACING_ENABLED:false}
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+    export:
+      zipkin:
+        enabled: ${TRACING_ENABLED:false}
+        endpoint: ${TRACING_ENDPOINT:http://localhost:9411/api/v2/spans}
+
+logging:
+  pattern:
+    level: "%5p [${spring.application.name:},%X{traceId:-},%X{spanId:-},%X{correlationId:-}]"
+
+delivery:
+  worker-id: ${DELIVERY_WORKER_ID:}
+  secret:
+    kek: ${ENDPOINT_SECRET_KEK:}
+  ssrf:
+    enforce: ${DELIVERY_SSRF_ENFORCE:true}
+  http:
+    connect-timeout-ms: 2000
+    platform-timeout-cap-ms: 30000
+    lease-buffer-ms: 5000
+  prepare:
+    max-retries: 10
+    delay-ms: 5000
+  retry:
+    delays-ms:
+      - 5000
+      - 30000
+      - 120000
+      - 600000
+      - 1800000
+  outbox:
+    poller-enabled: true
+    poll-delay-ms: 200
+    batch-size: 50
+  sweeper:
+    enabled: true
+    delay-ms: 2000

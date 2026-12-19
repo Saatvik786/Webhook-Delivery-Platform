@@ -1,0 +1,70 @@
+# Maven
+target/
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+release.properties
+.flattened-pom.xml
+dependency-reduced-pom.xml
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.project
+.classpath
+.settings/
+.factorypath
+.vscode/
+*.swp
+.claude/settings.local.json
+
+# Environment files (keep only the placeholder template)
+.env
+.env.*
+!.env.example
+
+# Keys, certificates and local secrets
+secrets/*
+!secrets/.gitkeep
+*.pem
+*.key
+*.crt
+*.cer
+*.der
+*.p12
+*.pfx
+*.jks
+*.keystore
+*kek*.txt
+
+# Local databases and data volumes
+*.db
+*.sqlite
+*.sqlite3
+data/
+
+# Logs and generated reports
+*.log
+logs/
+hs_err_pid*.log
+replay_pid*.log
+reports/
+coverage/
+
+# Internal documentation (kept locally, not published)
+docs/adr/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Frontend
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# Docker
+.docker/

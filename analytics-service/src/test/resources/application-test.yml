@@ -1,0 +1,12 @@
+eureka:
+  client:
+    enabled: false
+    register-with-eureka: false
+    fetch-registry: false
+
+management:
+  tracing:
+    enabled: false
+    export:
+      zipkin:
+        enabled: false

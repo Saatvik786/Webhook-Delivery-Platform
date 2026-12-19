@@ -1,0 +1,34 @@
+eureka:
+  client:
+    enabled: false
+    register-with-eureka: false
+    fetch-registry: false
+
+management:
+  tracing:
+    enabled: false
+    export:
+      zipkin:
+        enabled: false
+
+delivery:
+  secret:
+    kek: "0123456789abcdef0123456789abcdef"
+  ssrf:
+    enforce: false
+  prepare:
+    max-retries: 10
+    delay-ms: 50
+  retry:
+    delays-ms:
+      - 50
+      - 50
+      - 50
+      - 50
+      - 50
+  outbox:
+    poller-enabled: false
+    poll-delay-ms: 60000
+  sweeper:
+    enabled: false
+    delay-ms: 60000

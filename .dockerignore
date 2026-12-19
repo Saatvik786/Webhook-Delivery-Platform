@@ -1,0 +1,15 @@
+# Ignore Maven output except the executable jars copied by docker/Dockerfile.
+**/target/*
+!**/target/*-0.1.0-SNAPSHOT.jar
+**/.idea
+**/.git
+**/.env
+**/frontend/node_modules
+**/*.iml
+**/.DS_Store
+**/logs
+.git
+.idea
+frontend
+docs
+*.md

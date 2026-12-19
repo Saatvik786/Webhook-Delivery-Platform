@@ -1,0 +1,17 @@
+eureka:
+  client:
+    enabled: false
+    register-with-eureka: false
+    fetch-registry: false
+
+auth:
+  outbox:
+    poller-enabled: false
+    poll-delay-ms: 60000
+
+management:
+  tracing:
+    enabled: false
+    export:
+      zipkin:
+        enabled: false

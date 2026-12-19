@@ -1,0 +1,18 @@
+package com.webhook.platform.event.config;
+
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+import com.webhook.platform.event.security.TenantContextFilter;
+
+@Configuration
+public class FilterRegistrationConfig {
+
+    @Bean
+    FilterRegistrationBean<TenantContextFilter> disableTenantFilterServletRegistration(TenantContextFilter filter) {
+        FilterRegistrationBean<TenantContextFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
+    }
+}

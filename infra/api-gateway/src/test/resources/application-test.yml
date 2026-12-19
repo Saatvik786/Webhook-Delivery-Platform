@@ -1,0 +1,50 @@
+eureka:
+  client:
+    enabled: false
+    register-with-eureka: false
+    fetch-registry: false
+
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: auth-service
+              uri: ${GATEWAY_TEST_UPSTREAM}
+              predicates:
+                - Path=/api/v1/auth/**,/api/v1/me/**,/api/v1/api-keys/**,/api/v1/jwks
+            - id: webhook-service
+              uri: ${GATEWAY_TEST_UPSTREAM}
+              predicates:
+                - Path=/api/v1/endpoints/**
+            - id: event-service
+              uri: ${GATEWAY_TEST_UPSTREAM}
+              predicates:
+                - Path=/api/v1/events/**
+            - id: analytics-service
+              uri: ${GATEWAY_TEST_UPSTREAM}
+              predicates:
+                - Path=/api/v1/analytics/**
+            - id: auth-health
+              uri: ${GATEWAY_TEST_UPSTREAM}
+              predicates:
+                - Path=/health/auth
+              filters:
+                - SetPath=/actuator/health
+
+gateway:
+  auth:
+    base-uri: ${GATEWAY_TEST_UPSTREAM}
+  rate-limit:
+    ip-auth-per-minute: 2
+    tenant-default-per-minute: 2
+  api-key:
+    cache-ttl: 45s
+
+management:
+  tracing:
+    enabled: false
+    export:
+      zipkin:
+        enabled: false

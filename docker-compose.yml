@@ -1,0 +1,426 @@
+name: webhook-platform
+
+networks:
+  webhook-net:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  rabbitmq-data:
+  redis-data:
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: webhook-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-webhook}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB: postgres
+    ports:
+      - "127.0.0.1:15432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./docker/postgres/init-databases.sql:/docker-entrypoint-initdb.d/init-databases.sql:ro
+    networks:
+      - webhook-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-webhook} -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: webhook-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-webhook}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-change-me}
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+      - ./rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
+      - ./rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
+    networks:
+      - webhook-net
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    container_name: webhook-redis
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - webhook-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  zipkin:
+    image: openzipkin/zipkin:3
+    container_name: webhook-zipkin
+    ports:
+      - "127.0.0.1:9411:9411"
+    networks:
+      - webhook-net
+
+  mailhog:
+    image: mailhog/mailhog:v1.0.1
+    container_name: webhook-mailhog
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+    networks:
+      - webhook-net
+
+  eureka:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        JAR_FILE: infra/eureka-server/target/eureka-server-0.1.0-SNAPSHOT.jar
+    image: webhook-platform/eureka-server:0.1.0-SNAPSHOT
+    container_name: webhook-eureka
+    hostname: eureka
+    environment:
+      EUREKA_PORT: 8761
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka:8761/eureka/
+      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
+    ports:
+      - "127.0.0.1:8761:8761"
+    networks:
+      - webhook-net
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8761/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        JAR_FILE: infra/api-gateway/target/api-gateway-0.1.0-SNAPSHOT.jar
+    image: webhook-platform/api-gateway:0.1.0-SNAPSHOT
+    container_name: webhook-gateway
+    environment:
+      GATEWAY_PORT: 8080
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka:8761/eureka/
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      AUTH_JWT_PUBLIC_KEY: ${AUTH_JWT_PUBLIC_KEY:-}
+      AUTH_JWT_PUBLIC_KEY_PATH: ${AUTH_JWT_PUBLIC_KEY_PATH:-}
+      API_KEY_PEPPER: ${API_KEY_PEPPER:-}
+      INTERNAL_GATEWAY_SECRET: ${INTERNAL_GATEWAY_SECRET:-}
+      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./secrets:/secrets:ro
+    depends_on:
+      eureka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - webhook-net
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        JAR_FILE: auth-service/target/auth-service-0.1.0-SNAPSHOT.jar
+    image: webhook-platform/auth-service:0.1.0-SNAPSHOT
+    container_name: webhook-auth
+    environment:
+      AUTH_SERVICE_PORT: 8081
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka:8761/eureka/
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-webhook}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      AUTH_DB: ${AUTH_DB:-auth_db}
+      AUTH_JWT_PRIVATE_KEY: ${AUTH_JWT_PRIVATE_KEY:-}
+      AUTH_JWT_PUBLIC_KEY: ${AUTH_JWT_PUBLIC_KEY:-}
+      AUTH_JWT_PRIVATE_KEY_PATH: ${AUTH_JWT_PRIVATE_KEY_PATH:-}
+      AUTH_JWT_PUBLIC_KEY_PATH: ${AUTH_JWT_PUBLIC_KEY_PATH:-}
+      API_KEY_PEPPER: ${API_KEY_PEPPER:-}
+      INTERNAL_GATEWAY_SECRET: ${INTERNAL_GATEWAY_SECRET:-}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-webhook}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-change-me}
+      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
+    volumes:
+      - ./secrets:/secrets:ro
+    depends_on:
+      eureka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - webhook-net
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  webhook-service:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        JAR_FILE: webhook-service/target/webhook-service-0.1.0-SNAPSHOT.jar
+    image: webhook-platform/webhook-service:0.1.0-SNAPSHOT
+    container_name: webhook-webhook
+    environment:
+      WEBHOOK_SERVICE_PORT: 8082
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka:8761/eureka/
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-webhook}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      WEBHOOK_DB: ${WEBHOOK_DB:-webhook_db}
+      AUTH_JWT_PUBLIC_KEY: ${AUTH_JWT_PUBLIC_KEY:-}
+      AUTH_JWT_PUBLIC_KEY_PATH: ${AUTH_JWT_PUBLIC_KEY_PATH:-}
+      ENDPOINT_SECRET_KEK: ${ENDPOINT_SECRET_KEK:-}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-webhook}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-change-me}
+      RABBITMQ_WEBHOOK_USER: ${RABBITMQ_USER:-webhook}
+      RABBITMQ_WEBHOOK_PASSWORD: ${RABBITMQ_PASSWORD:-change-me}
+      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
+    volumes:
+      - ./secrets:/secrets:ro
+    depends_on:
+      eureka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - webhook-net
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8082/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  event-service:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        JAR_FILE: event-service/target/event-service-0.1.0-SNAPSHOT.jar
+    image: webhook-platform/event-service:0.1.0-SNAPSHOT
+    container_name: webhook-event
+    environment:
+      EVENT_SERVICE_PORT: 8083
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka:8761/eureka/
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-webhook}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      EVENT_DB: ${EVENT_DB:-event_db}
+      AUTH_JWT_PUBLIC_KEY: ${AUTH_JWT_PUBLIC_KEY:-}
+      AUTH_JWT_PUBLIC_KEY_PATH: ${AUTH_JWT_PUBLIC_KEY_PATH:-}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-webhook}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-change-me}
+      RABBITMQ_EVENT_USER: ${RABBITMQ_USER:-webhook}
+      RABBITMQ_EVENT_PASSWORD: ${RABBITMQ_PASSWORD:-change-me}
+      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
+    volumes:
+      - ./secrets:/secrets:ro
+    depends_on:
+      eureka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - webhook-net
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8083/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  delivery-service:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        JAR_FILE: delivery-service/target/delivery-service-0.1.0-SNAPSHOT.jar
+    image: webhook-platform/delivery-service:0.1.0-SNAPSHOT
+    container_name: webhook-delivery
+    environment:
+      DELIVERY_SERVICE_PORT: 8084
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka:8761/eureka/
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-webhook}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      DELIVERY_DB: ${DELIVERY_DB:-delivery_db}
+      ENDPOINT_SECRET_KEK: ${ENDPOINT_SECRET_KEK:-}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-webhook}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-change-me}
+      RABBITMQ_DELIVERY_USER: ${RABBITMQ_USER:-webhook}
+      RABBITMQ_DELIVERY_PASSWORD: ${RABBITMQ_PASSWORD:-change-me}
+      DELIVERY_SSRF_ENFORCE: ${DELIVERY_SSRF_ENFORCE:-true}
+      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
+    depends_on:
+      eureka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - webhook-net
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8084/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  notification-service:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        JAR_FILE: notification-service/target/notification-service-0.1.0-SNAPSHOT.jar
+    image: webhook-platform/notification-service:0.1.0-SNAPSHOT
+    container_name: webhook-notification
+    environment:
+      NOTIFICATION_SERVICE_PORT: 8085
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka:8761/eureka/
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-webhook}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      NOTIFICATION_DB: ${NOTIFICATION_DB:-notification_db}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-webhook}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-change-me}
+      RABBITMQ_NOTIFICATION_USER: ${RABBITMQ_USER:-webhook}
+      RABBITMQ_NOTIFICATION_PASSWORD: ${RABBITMQ_PASSWORD:-change-me}
+      MAIL_HOST: mailhog
+      MAIL_PORT: 1025
+      NOTIFICATION_MAIL_FROM: ${NOTIFICATION_MAIL_FROM:-webhook-platform@localhost}
+      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
+    depends_on:
+      eureka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      mailhog:
+        condition: service_started
+    networks:
+      - webhook-net
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8085/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  analytics-service:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        JAR_FILE: analytics-service/target/analytics-service-0.1.0-SNAPSHOT.jar
+    image: webhook-platform/analytics-service:0.1.0-SNAPSHOT
+    container_name: webhook-analytics
+    environment:
+      ANALYTICS_SERVICE_PORT: 8086
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka:8761/eureka/
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-webhook}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      ANALYTICS_DB: ${ANALYTICS_DB:-analytics_db}
+      AUTH_JWT_PUBLIC_KEY: ${AUTH_JWT_PUBLIC_KEY:-}
+      AUTH_JWT_PUBLIC_KEY_PATH: ${AUTH_JWT_PUBLIC_KEY_PATH:-}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-webhook}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-change-me}
+      RABBITMQ_ANALYTICS_USER: ${RABBITMQ_USER:-webhook}
+      RABBITMQ_ANALYTICS_PASSWORD: ${RABBITMQ_PASSWORD:-change-me}
+      TRACING_ENABLED: ${TRACING_ENABLED:-true}
+      TRACING_ENDPOINT: http://zipkin:9411/api/v2/spans
+    volumes:
+      - ./secrets:/secrets:ro
+    depends_on:
+      eureka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - webhook-net
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8086/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: webhook-platform/frontend:0.1.0-SNAPSHOT
+    container_name: webhook-frontend
+    ports:
+      - "127.0.0.1:5173:80"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    networks:
+      - webhook-net

@@ -1,0 +1,338 @@
+{
+  "rabbit_version": "3.13.0",
+  "rabbitmq_version": "3.13.0",
+  "users": [
+    {
+      "name": "webhook",
+      "password_hash": "+utbVMpCCuDvbrP702EYrXnU8gzTnqFMsLVgTVbFK+jwimgX",
+      "hashing_algorithm": "rabbit_password_hashing_sha256",
+      "tags": ["administrator"]
+    }
+  ],
+  "vhosts": [
+    {
+      "name": "/"
+    }
+  ],
+  "permissions": [
+    {
+      "user": "webhook",
+      "vhost": "/",
+      "configure": ".*",
+      "write": ".*",
+      "read": ".*"
+    }
+  ],
+  "parameters": [],
+  "global_parameters": [],
+  "policies": [],
+  "exchanges": [
+    {
+      "name": "webhook.topic",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "webhook.secrets",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "webhook.dlx",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    }
+  ],
+  "queues": [
+    {
+      "name": "event.q.subscriptions",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "event.q.delivery-status",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "event.q.rematch",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "event.q.rematch.delay",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-message-ttl": 2000,
+        "x-dead-letter-exchange": "webhook.topic",
+        "x-dead-letter-routing-key": "event.rematch"
+      }
+    },
+    {
+      "name": "delivery.q.endpoints",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "delivery.q.secrets",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "delivery.q.work",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "webhook.dlx",
+        "x-dead-letter-routing-key": "delivery.poison"
+      }
+    },
+    {
+      "name": "delivery.q.retry.5s",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-message-ttl": 5000,
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "delivery.q.work"
+      }
+    },
+    {
+      "name": "delivery.q.retry.30s",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-message-ttl": 30000,
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "delivery.q.work"
+      }
+    },
+    {
+      "name": "delivery.q.retry.2m",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-message-ttl": 120000,
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "delivery.q.work"
+      }
+    },
+    {
+      "name": "delivery.q.retry.10m",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-message-ttl": 600000,
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "delivery.q.work"
+      }
+    },
+    {
+      "name": "delivery.q.retry.30m",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-message-ttl": 1800000,
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "delivery.q.work"
+      }
+    },
+    {
+      "name": "delivery.q.poison",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "notification.q.alerts",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "analytics.q.facts",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    }
+  ],
+  "bindings": [
+    {
+      "source": "webhook.topic",
+      "vhost": "/",
+      "destination": "event.q.subscriptions",
+      "destination_type": "queue",
+      "routing_key": "subscription.*",
+      "arguments": {}
+    },
+    {
+      "source": "webhook.topic",
+      "vhost": "/",
+      "destination": "event.q.subscriptions",
+      "destination_type": "queue",
+      "routing_key": "endpoint.upserted",
+      "arguments": {}
+    },
+    {
+      "source": "webhook.topic",
+      "vhost": "/",
+      "destination": "event.q.subscriptions",
+      "destination_type": "queue",
+      "routing_key": "endpoint.deleted",
+      "arguments": {}
+    },
+    {
+      "source": "webhook.topic",
+      "vhost": "/",
+      "destination": "event.q.delivery-status",
+      "destination_type": "queue",
+      "routing_key": "delivery.succeeded",
+      "arguments": {}
+    },
+    {
+      "source": "webhook.topic",
+      "vhost": "/",
+      "destination": "event.q.delivery-status",
+      "destination_type": "queue",
+      "routing_key": "delivery.failed",
+      "arguments": {}
+    },
+    {
+      "source": "webhook.topic",
+      "vhost": "/",
+      "destination": "event.q.delivery-status",
+      "destination_type": "queue",
+      "routing_key": "delivery.exhausted",
+      "arguments": {}
+    },
+    {
+      "source": "webhook.topic",
+      "vhost": "/",
+      "destination": "event.q.rematch",
+      "destination_type": "queue",
+      "routing_key": "event.rematch",
+      "arguments": {}
+    },
+    {
+      "source": "webhook.topic",
+      "vhost": "/",
+      "destination": "delivery.q.endpoints",
+      "destination_type": "queue",
+      "routing_key": "endpoint.upserted",
+      "arguments": {}
+    },
+    {
+      "source": "webhook.topic",
+      "vhost": "/",
+      "destination": "delivery.q.endpoints",
+      "destination_type": "queue",
+      "routing_key": "endpoint.deleted",
+      "arguments": {}
+    },
+    {
+      "source": "webhook.secrets",
+      "vhost": "/",
+      "destination": "delivery.q.secrets",
+      "destination_type": "queue",
+      "routing_key": "endpoint.secret.projected",
+      "arguments": {}
+    },
+    {
+      "source": "webhook.topic",
+      "vhost": "/",
+      "destination": "delivery.q.work",
+      "destination_type": "queue",
+      "routing_key": "delivery.requested",
+      "arguments": {}
+    },
+    {
+      "source": "webhook.topic",
+      "vhost": "/",
+      "destination": "delivery.q.work",
+      "destination_type": "queue",
+      "routing_key": "delivery.replay.requested",
+      "arguments": {}
+    },
+    {
+      "source": "webhook.dlx",
+      "vhost": "/",
+      "destination": "delivery.q.poison",
+      "destination_type": "queue",
+      "routing_key": "delivery.poison",
+      "arguments": {}
+    },
+    {
+      "source": "webhook.topic",
+      "vhost": "/",
+      "destination": "notification.q.alerts",
+      "destination_type": "queue",
+      "routing_key": "delivery.exhausted",
+      "arguments": {}
+    },
+    {
+      "source": "webhook.topic",
+      "vhost": "/",
+      "destination": "notification.q.alerts",
+      "destination_type": "queue",
+      "routing_key": "tenant.created",
+      "arguments": {}
+    },
+    {
+      "source": "webhook.topic",
+      "vhost": "/",
+      "destination": "analytics.q.facts",
+      "destination_type": "queue",
+      "routing_key": "delivery.succeeded",
+      "arguments": {}
+    },
+    {
+      "source": "webhook.topic",
+      "vhost": "/",
+      "destination": "analytics.q.facts",
+      "destination_type": "queue",
+      "routing_key": "delivery.failed",
+      "arguments": {}
+    },
+    {
+      "source": "webhook.topic",
+      "vhost": "/",
+      "destination": "analytics.q.facts",
+      "destination_type": "queue",
+      "routing_key": "delivery.exhausted",
+      "arguments": {}
+    }
+  ]
+}
