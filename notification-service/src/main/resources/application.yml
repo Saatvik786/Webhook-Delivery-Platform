@@ -27,12 +27,20 @@ spring:
   mail:
     host: ${MAIL_HOST:localhost}
     port: ${MAIL_PORT:1025}
+    # Defaults match local Mailhog (no login, no TLS). The cloud demo (Brevo on port 2525) sets
+    # MAIL_SMTP_AUTH=true, MAIL_SMTP_STARTTLS=true, MAIL_SMTP_STARTTLS_REQUIRED=true and
+    # SPRING_MAIL_USERNAME / SPRING_MAIL_PASSWORD (Brevo SMTP login and key).
     properties:
       mail:
         smtp:
-          auth: false
+          auth: ${MAIL_SMTP_AUTH:false}
           starttls:
-            enable: false
+            enable: ${MAIL_SMTP_STARTTLS:false}
+            required: ${MAIL_SMTP_STARTTLS_REQUIRED:false}
+          # Without timeouts a blocked SMTP port would hang the consumer thread forever.
+          connectiontimeout: ${MAIL_SMTP_TIMEOUT_MS:10000}
+          timeout: ${MAIL_SMTP_TIMEOUT_MS:10000}
+          writetimeout: ${MAIL_SMTP_TIMEOUT_MS:10000}
 
 server:
   port: ${NOTIFICATION_SERVICE_PORT:8085}

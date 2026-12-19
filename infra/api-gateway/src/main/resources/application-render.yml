@@ -24,6 +24,11 @@ spring:
               - uri: ${EVENT_SERVICE_URL}
             '[ANALYTICS-SERVICE]':
               - uri: ${ANALYTICS_SERVICE_URL}
+            # Health checks only (RenderWakeRoutes): wakes the RabbitMQ consumers on demand.
+            '[DELIVERY-SERVICE]':
+              - uri: ${DELIVERY_SERVICE_URL}
+            '[NOTIFICATION-SERVICE]':
+              - uri: ${NOTIFICATION_SERVICE_URL}
     gateway:
       server:
         webflux:

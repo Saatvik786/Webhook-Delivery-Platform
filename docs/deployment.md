@@ -11,7 +11,7 @@
 | React dashboard | Vercel (Hobby) | Static Vite build, `frontend/vercel.json` rewrites deep links to `index.html` |
 | API Gateway | Render free web service | Only public API entry point. `SPRING_PROFILES_ACTIVE=render` |
 | Auth, Webhook, Event, Analytics | Render free web services | Reached by the Gateway over HTTPS |
-| Delivery, Notification | Render free web services | RabbitMQ consumers; no Gateway routes |
+| Delivery, Notification | Render free web services | RabbitMQ consumers; no API routes. In the `render` profile the Gateway has health-only routes `/health/delivery` and `/health/notification` so the dashboard can wake them |
 | PostgreSQL | Neon (free) | One project per service database, so each service has its own database login |
 | RabbitMQ | CloudAMQP Little Lemur (free, shared) | AMQPS (TLS) only |
 | Redis | Upstash (free) | TLS (`rediss`) only |
@@ -32,7 +32,8 @@ This configuration was verified locally: Eureka disabled on every service, the G
 
 - Render free services **sleep after 15 minutes without inbound HTTP traffic** and take about 3–4 minutes to start at 0.1 CPU (measured locally under 512 MB / 0.1 CPU limits). Delivery and Notification receive no HTTP traffic, so they sleep even while messages are waiting.
 - Work is **not lost while services sleep**: events stay in the outbox tables, messages stay in durable RabbitMQ queues, and retry state lives in PostgreSQL. Processing resumes when the service starts.
-- All Render free services share **750 instance hours per month**; the environment is therefore run on demand. Before a demo, wake every service by requesting its `/actuator/health` and keep them awake for the session.
+- All Render free services in the workspace share **750 instance hours per month** (7 services awake all month would need about 5,200), so the demo runs on demand and is never kept awake artificially. Running out suspends every free service in the workspace until the next month.
+- **"Start demo backend" screen** (frontend, `VITE_DEMO_WAKE=true`): nothing is woken until a visitor clicks the button, so crawlers and link previews use no hours. It then calls the Gateway's six `/health/*` routes every 5 s until every service answers (any answer also proves the Gateway is up; the Gateway's own actuator endpoints are outside its CORS rules), and opens the dashboard. While the visitor keeps interacting, it repeats those calls every 5 minutes so the RabbitMQ workers don't fall asleep mid-demo; after 30 minutes without interaction it stops, and the services sleep 15 minutes later. One visit costs roughly 2–3.5 instance hours (seven services for the start-up, the visit and the idle period), about 200–350 visits a month.
 - Measured under the limits: peak memory 285–347 MiB per service (512 MiB limit), startup 163–211 s, full workflow (success, retries up to the 10-minute step, exhaustion, replay, analytics, email) passing.
 
 ## Security: implemented vs. planned
@@ -87,13 +88,13 @@ Secrets are set in the Render dashboard (or Vercel for the frontend). Nothing be
 | All Render services | `EUREKA_CLIENT_ENABLED=false`, `TRACING_ENABLED=false` |
 | Services with a database | `SPRING_DATASOURCE_URL` (`jdbc:postgresql://<neon-host>/<db>?sslmode=require`), `POSTGRES_USER`, `POSTGRES_PASSWORD`, `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=3` |
 | Services using RabbitMQ | `RABBITMQ_HOST`, `RABBITMQ_PORT=5671`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD`, `RABBITMQ_VHOST`, `SPRING_RABBITMQ_SSL_ENABLED=true` |
-| API Gateway | `SPRING_PROFILES_ACTIVE=render`, `AUTH_SERVICE_URL`, `WEBHOOK_SERVICE_URL`, `EVENT_SERVICE_URL`, `ANALYTICS_SERVICE_URL`, `FRONTEND_ORIGIN`, `REDIS_HOST`, `REDIS_PORT`, `SPRING_DATA_REDIS_USERNAME`, `SPRING_DATA_REDIS_PASSWORD`, `SPRING_DATA_REDIS_SSL_ENABLED=true`, `AUTH_JWT_PUBLIC_KEY`, `API_KEY_PEPPER`, `INTERNAL_GATEWAY_SECRET`, `GATEWAY_ORIGIN_SECRET` |
+| API Gateway | `SPRING_PROFILES_ACTIVE=render`, `AUTH_SERVICE_URL`, `WEBHOOK_SERVICE_URL`, `EVENT_SERVICE_URL`, `ANALYTICS_SERVICE_URL`, `FRONTEND_ORIGIN`, `REDIS_HOST`, `REDIS_PORT`, `SPRING_DATA_REDIS_USERNAME`, `SPRING_DATA_REDIS_PASSWORD`, `SPRING_DATA_REDIS_SSL_ENABLED=true`, `AUTH_JWT_PUBLIC_KEY`, `API_KEY_PEPPER`, `INTERNAL_GATEWAY_SECRET`, `GATEWAY_ORIGIN_SECRET`, `DELIVERY_SERVICE_URL`, `NOTIFICATION_SERVICE_URL` (health-only wake routes) |
 | Auth | `AUTH_JWT_PRIVATE_KEY`, `AUTH_JWT_PUBLIC_KEY`, `API_KEY_PEPPER`, `INTERNAL_GATEWAY_SECRET`, `PLATFORM_GATEWAY_ORIGIN_ENABLED=true`, `GATEWAY_ORIGIN_SECRET` |
 | Webhook | `AUTH_JWT_PUBLIC_KEY`, `ENDPOINT_SECRET_KEK`, `PLATFORM_GATEWAY_ORIGIN_ENABLED=true`, `GATEWAY_ORIGIN_SECRET` |
 | Event, Analytics | `AUTH_JWT_PUBLIC_KEY`, `PLATFORM_GATEWAY_ORIGIN_ENABLED=true`, `GATEWAY_ORIGIN_SECRET` |
 | Delivery | `ENDPOINT_SECRET_KEK`, `DELIVERY_SSRF_ENFORCE=true` |
-| Notification | `MAIL_HOST`, `MAIL_PORT`, `NOTIFICATION_MAIL_FROM` (SMTP login settings: pending) |
-| Vercel (frontend) | `VITE_API_BASE` (the Gateway's HTTPS URL; public by design, not a secret) |
+| Notification | `MAIL_HOST`, `MAIL_PORT=2525` (Render free blocks 25, 465 and 587), `MAIL_SMTP_AUTH=true`, `MAIL_SMTP_STARTTLS=true`, `MAIL_SMTP_STARTTLS_REQUIRED=true`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD`, `NOTIFICATION_MAIL_FROM` (a sender verified in the mail provider). Defaults keep local Mailhog unchanged (no login, no TLS); `MAIL_SMTP_TIMEOUT_MS` (default 10 s) stops a blocked SMTP port from hanging the consumer |
+| Vercel (frontend) | `VITE_API_BASE` (the Gateway's HTTPS URL; public by design, not a secret), `VITE_DEMO_WAKE=true` (shows the "Start demo backend" screen; unset locally) |
 
 PEM keys can be pasted into environment variables with real newlines or with `\n` escapes. Alternatively, add them as Render secret files (available at runtime under `/etc/secrets/<filename>`) and set `AUTH_JWT_PRIVATE_KEY_PATH` / `AUTH_JWT_PUBLIC_KEY_PATH`. Render also copies secret files into the build context; `.dockerignore` excludes `*.pem`, `*.key` and `secrets/` so they never enter an image. Render passes service environment variables to the Docker build as build arguments, which is how `MODULE` reaches `Dockerfile.render`; never put secrets in build arguments.
 

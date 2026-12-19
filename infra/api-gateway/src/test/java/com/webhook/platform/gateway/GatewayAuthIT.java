@@ -264,5 +264,8 @@ class GatewayAuthIT {
                 .isOk();
 
         client.get().uri("/health/auth").exchange().expectStatus().isOk();
+        // The Delivery/Notification wake routes exist only in the render profile.
+        client.get().uri("/health/delivery").exchange().expectStatus().isNotFound();
+        client.get().uri("/health/notification").exchange().expectStatus().isNotFound();
     }
 }

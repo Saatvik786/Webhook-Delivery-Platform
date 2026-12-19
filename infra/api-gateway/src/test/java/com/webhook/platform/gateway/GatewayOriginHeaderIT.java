@@ -58,6 +58,8 @@ class GatewayOriginHeaderIT {
         registry.add("WEBHOOK_SERVICE_URL", STUB::baseUri);
         registry.add("EVENT_SERVICE_URL", STUB::baseUri);
         registry.add("ANALYTICS_SERVICE_URL", STUB::baseUri);
+        registry.add("DELIVERY_SERVICE_URL", STUB::baseUri);
+        registry.add("NOTIFICATION_SERVICE_URL", STUB::baseUri);
     }
 
     @AfterAll
@@ -133,5 +135,29 @@ class GatewayOriginHeaderIT {
     @Test
     void gatewayRouteTableIsNotExposed() {
         client.get().uri("/actuator/gateway/routes").exchange().expectStatus().isNotFound();
+    }
+
+    @Test
+    void wakeRoutesReachOnlyTheConsumersHealthEndpoint() {
+        for (String service : new String[] {"delivery", "notification"}) {
+            client.get()
+                    .uri("/health/" + service)
+                    .exchange()
+                    .expectStatus()
+                    .isOk()
+                    .expectBody()
+                    .json("{\"status\":\"UP\"}");
+        }
+        // Nothing reached the stub's API handler: only /actuator/health was called.
+        assertThat(STUB.downstream()).isEmpty();
+    }
+
+    @Test
+    void wakeRoutesMatchOnlyTheExactPathAndReadMethods() {
+        client.post().uri("/health/delivery").exchange().expectStatus().isNotFound();
+        client.delete().uri("/health/notification").exchange().expectStatus().isNotFound();
+        client.get().uri("/health/delivery/anything").exchange().expectStatus().isNotFound();
+        client.get().uri("/health/notification/api/v1/x").exchange().expectStatus().isNotFound();
+        assertThat(STUB.downstream()).isEmpty();
     }
 }

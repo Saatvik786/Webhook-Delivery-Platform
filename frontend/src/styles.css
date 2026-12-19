@@ -63,3 +63,6 @@ th, td { text-align: left; padding: 0.55rem 0.4rem; border-bottom: 1px solid var
 .bar.exhausted { background: var(--bad); }
 .secret { background: #1b2430; padding: 0.75rem; border-radius: 8px; word-break: break-all; }
 .status { font-variant: all-small-caps; letter-spacing: 0.04em; }
+.wake { max-width: 520px; }
+.wake h2 { margin-top: 0; font-size: 1.15rem; }
+.wake-list { list-style: none; padding: 0; margin: 0.5rem 0 1rem; line-height: 1.8; }
