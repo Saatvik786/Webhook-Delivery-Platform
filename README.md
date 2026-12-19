@@ -216,15 +216,15 @@ infra/eureka-server     service registry
 auth-service  webhook-service  event-service
 delivery-service  notification-service  analytics-service
 frontend/               React + Vite dashboard
-docker/  rabbitmq/      Dockerfile, Postgres init, broker topology
+docker/  rabbitmq/      Dockerfiles (local and cloud), Postgres init, broker topology
 scripts/                dev key generation, end-to-end script
-docs/                   architecture, API examples, failure scenarios
+docs/                   architecture, API examples, failure scenarios, cloud demo deployment
 ```
 
 ## Known limitations
 
-- **Local deployment only.** The platform runs with Docker Compose. There is no cloud deployment, Kubernetes manifests or CI pipeline in this repository.
-- **Shared broker user locally.** Compose uses one RabbitMQ user for every service. Per-service users and permissions are defined as configuration placeholders but are not wired into the local stack.
+- **Not deployed yet.** The platform runs with Docker Compose. A free-tier cloud demo (Vercel + Render + Neon + CloudAMQP + Upstash) is being prepared; see [docs/deployment.md](docs/deployment.md). There are no Kubernetes manifests or CI pipeline in this repository.
+- **Shared broker user.** Compose uses one RabbitMQ user for every service, and the free cloud demo will too (CloudAMQP's free plan cannot create users or permissions). Per-service broker users with least-privilege permissions are the planned production design, documented in [docs/deployment.md](docs/deployment.md#rabbitmq-permissions), and are not implemented.
 - **Development secrets.** Keys come from local files or environment variables; there is no secret manager or KEK rotation tooling.
 - **SSRF guard blocks local receivers.** Endpoints must be public HTTPS URLs, so testing delivery needs internet access (for example httpbin.org).
 - **Browser token storage.** The dashboard keeps tokens in `localStorage`, which is acceptable for a demo but not hardened against XSS.

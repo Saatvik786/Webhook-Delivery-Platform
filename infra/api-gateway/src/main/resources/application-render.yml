@@ -1,0 +1,47 @@
+# Cloud demo profile (Render). Activate with SPRING_PROFILES_ACTIVE=render.
+# Local Docker Compose does not use this profile and keeps Eureka discovery.
+#
+# Render free web services cannot receive private-network traffic and do not share a
+# network, so Eureka registration (container IPs) cannot work there. The Gateway keeps
+# its lb:// routes and resolves them through Spring Cloud's simple discovery client
+# with the HTTPS URLs of each service instead.
+
+eureka:
+  client:
+    enabled: false
+
+spring:
+  cloud:
+    discovery:
+      client:
+        simple:
+          instances:
+            '[AUTH-SERVICE]':
+              - uri: ${AUTH_SERVICE_URL}
+            '[WEBHOOK-SERVICE]':
+              - uri: ${WEBHOOK_SERVICE_URL}
+            '[EVENT-SERVICE]':
+              - uri: ${EVENT_SERVICE_URL}
+            '[ANALYTICS-SERVICE]':
+              - uri: ${ANALYTICS_SERVICE_URL}
+    gateway:
+      server:
+        webflux:
+          globalcors:
+            cors-configurations:
+              '[/**]':
+                # Only the deployed dashboard origin, e.g. https://<project>.vercel.app
+                allowed-origin-patterns: ${FRONTEND_ORIGIN}
+
+gateway:
+  auth:
+    # The internal API-key resolve client calls Auth directly. Simple-discovery instances
+    # carry no scheme, so an lb:// base URI would be rebuilt as lb://host and fail.
+    base-uri: ${AUTH_SERVICE_URL}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # The public Gateway must not expose its route table (/actuator/gateway).
+        include: health,info

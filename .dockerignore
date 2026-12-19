@@ -4,6 +4,12 @@
 **/.idea
 **/.git
 **/.env
+**/.env.*
+!.env.example
+# Keys never enter a build context (Render copies secret files into the context root).
+secrets
+**/*.pem
+**/*.key
 **/frontend/node_modules
 **/*.iml
 **/.DS_Store

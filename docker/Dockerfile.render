@@ -1,0 +1,25 @@
+# Cloud image for one Spring Boot module, built from source (used by Render).
+# Local Docker Compose keeps using docker/Dockerfile with jars built on the host.
+#
+# Build one service, for example:
+#   docker build -f docker/Dockerfile.render --build-arg MODULE=auth-service -t webhook-auth:render .
+# MODULE is the Maven module path: auth-service, webhook-service, event-service, delivery-service,
+# notification-service, analytics-service, infra/api-gateway or infra/eureka-server.
+
+FROM maven:3.9-eclipse-temurin-25 AS build
+ARG MODULE
+RUN test -n "$MODULE" || (echo "Set the MODULE build argument, e.g. MODULE=auth-service" && exit 1)
+WORKDIR /src
+COPY . .
+RUN mvn -B -q -pl "$MODULE" -am -DskipTests package \
+    && cp "$MODULE"/target/*-0.1.0-SNAPSHOT.jar /app.jar
+
+FROM eclipse-temurin:25-jre
+RUN groupadd --system app && useradd --system --gid app --no-create-home app
+WORKDIR /app
+COPY --from=build /app.jar app.jar
+USER app
+# Sized for a 512 MB / 0.1 CPU container; override with the JAVA_TOOL_OPTIONS environment variable.
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -Xss512k -XX:ReservedCodeCacheSize=64m -XX:TieredStopAtLevel=1 -XX:+UseCompactObjectHeaders -XX:+ExitOnOutOfMemoryError"
+# Render injects PORT; without it each service keeps its configured port.
+ENTRYPOINT ["sh", "-c", "exec java ${PORT:+-Dserver.port=$PORT} -jar app.jar"]
