@@ -27,6 +27,16 @@ spring:
     gateway:
       server:
         webflux:
+          # Proves to Auth, Webhook, Event and Analytics that a request came through the Gateway
+          # (they run GatewayOriginFilter with PLATFORM_GATEWAY_ORIGIN_ENABLED=true).
+          # SetRequestHeader replaces any X-Gateway-Origin value sent by a client.
+          # GATEWAY_ORIGIN_SECRET is separate from INTERNAL_GATEWAY_SECRET; use a random
+          # base64/hex value (no braces, which the filter treats as URI template variables).
+          default-filters:
+            - name: SetRequestHeader
+              args:
+                name: X-Gateway-Origin
+                value: ${GATEWAY_ORIGIN_SECRET}
           globalcors:
             cors-configurations:
               '[/**]':

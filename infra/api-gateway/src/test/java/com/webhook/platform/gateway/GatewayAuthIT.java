@@ -103,6 +103,8 @@ class GatewayAuthIT {
         assertThat(STUB.lastDownstream().authorization()).isEqualTo("Bearer " + token);
         assertThat(STUB.lastDownstream().tenantId()).isNull();
         assertThat(STUB.lastDownstream().internalSecret()).isNull();
+        // Without the render profile the Gateway adds no origin header (local Compose behaviour).
+        assertThat(STUB.lastDownstream().gatewayOrigin()).isNull();
     }
 
     @Test

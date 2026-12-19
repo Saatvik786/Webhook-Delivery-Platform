@@ -39,6 +39,24 @@ This configuration was verified locally: Eureka disabled on every service, the G
 
 Application-level security is identical in every environment: Auth-only RS256 signing, JWT verification in the Gateway and services, tenant isolation by `tenant_id`, peppered API-key hashes, AES-256-GCM encrypted endpoint secrets, HMAC-SHA256 payload signatures and SSRF protection in Delivery.
 
+### Gateway-only access
+
+On Render every service has its own public `onrender.com` address, so without a check anyone could call Auth, Webhook, Event or Analytics directly and skip the Gateway's rate limits and header sanitizing. JWT verification and tenant isolation would still apply, but login, register and refresh could be brute-forced without the per-IP limit.
+
+- **Services:** [`GatewayOriginFilter`](../common/common-web/src/main/java/com/webhook/platform/common/web/GatewayOriginFilter.java) runs before Spring Security and rejects, with `403`, any request whose `X-Gateway-Origin` header does not equal `GATEWAY_ORIGIN_SECRET` (constant-time comparison). It is **off unless** `PLATFORM_GATEWAY_ORIGIN_ENABLED=true`, which is set only on the Render services for Auth, Webhook, Event and Analytics. Local Docker Compose does not set it. If it is enabled without a secret, the service refuses to start.
+- **Gateway:** the `render` profile adds `SetRequestHeader=X-Gateway-Origin, ${GATEWAY_ORIGIN_SECRET}` as a default filter on every route. `SetRequestHeader` replaces any value a client sends, so a forged header never reaches a service.
+- **Exempt paths:** `GET`/`HEAD` on `/actuator/health` and `/actuator/info`, for Render health checks and warm-up. Every service exposes only `health` and `info`, and health details are never shown, so they return only the status (with the names of the liveness and readiness groups) and an empty info object. `/internal/**` is also exempt, because the Gateway calls Auth's `/internal/api-keys/resolve` directly, not through a route; Auth still requires `X-Internal-Gateway-Secret` there, and the other services have no `/internal` endpoints. A path is exempt only when the raw request URI exactly equals its normalized form, so `..`, encoded characters and `;` path parameters never qualify.
+- **Separate secrets:** `GATEWAY_ORIGIN_SECRET` (Gateway, Auth, Webhook, Event, Analytics) is independent of `INTERNAL_GATEWAY_SECRET` (Gateway and Auth only), so a service that holds the first cannot call the API-key-to-JWT endpoint. Use a random URL-safe value such as `openssl rand -hex 32`.
+- **Delivery and Notification** need no filter: their security rules deny everything except `/actuator/health` and `/actuator/info`.
+
+Limitations: it is a shared secret, not mutual TLS. If it leaked, callers could reach the services directly again, though they would still need a valid JWT for anything beyond register, login, refresh and jwks. Rotation is manual: change the value on all five services and redeploy them together.
+
+Verified locally on the cloud configuration (images built with `Dockerfile.render`, filter enabled on Auth, Webhook, Event and Analytics): direct calls without the header, with a wrong or empty header, and with path tricks were rejected with `403` (or `400` for encoded slashes), including login, register and jwks; the correct header still required a valid JWT; forged headers sent through the Gateway were replaced; health and info returned `200` without details; Auth's internal resolve endpoint still required `X-Internal-Gateway-Secret`; and the full workflow (API keys, delivery, retries, exhaustion, replay, analytics, email) passed through the Gateway.
+
+### Client IP and per-IP rate limiting on Render
+
+Render's documentation says traffic passes through Cloudflare and Render's load balancer, so the app sees the proxy's address, and that the client IP is in `X-Forwarded-For`. It does not say whether a client-supplied `X-Forwarded-For` is replaced or appended to, and Spring's forwarded-header support uses the leftmost (client-controllable) entry. The Gateway therefore keeps using the connection's remote address. On Render this most likely makes all clients share the per-IP limit on register, login and refresh (10 per minute in total), which is a known demo limitation. Trusting a forwarded header needs an observed test on a deployed instance first (send a forged `X-Forwarded-For`, log what arrives, count the hops Render appends).
+
 ### RabbitMQ permissions
 
 | | Local Docker Compose (implemented today) | Free cloud demo | Production design (planned, not implemented) |
@@ -69,10 +87,10 @@ Secrets are set in the Render dashboard (or Vercel for the frontend). Nothing be
 | All Render services | `EUREKA_CLIENT_ENABLED=false`, `TRACING_ENABLED=false` |
 | Services with a database | `SPRING_DATASOURCE_URL` (`jdbc:postgresql://<neon-host>/<db>?sslmode=require`), `POSTGRES_USER`, `POSTGRES_PASSWORD`, `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=3` |
 | Services using RabbitMQ | `RABBITMQ_HOST`, `RABBITMQ_PORT=5671`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD`, `RABBITMQ_VHOST`, `SPRING_RABBITMQ_SSL_ENABLED=true` |
-| API Gateway | `SPRING_PROFILES_ACTIVE=render`, `AUTH_SERVICE_URL`, `WEBHOOK_SERVICE_URL`, `EVENT_SERVICE_URL`, `ANALYTICS_SERVICE_URL`, `FRONTEND_ORIGIN`, `REDIS_HOST`, `REDIS_PORT`, `SPRING_DATA_REDIS_USERNAME`, `SPRING_DATA_REDIS_PASSWORD`, `SPRING_DATA_REDIS_SSL_ENABLED=true`, `AUTH_JWT_PUBLIC_KEY`, `API_KEY_PEPPER`, `INTERNAL_GATEWAY_SECRET` |
-| Auth | `AUTH_JWT_PRIVATE_KEY`, `AUTH_JWT_PUBLIC_KEY`, `API_KEY_PEPPER`, `INTERNAL_GATEWAY_SECRET` |
-| Webhook | `AUTH_JWT_PUBLIC_KEY`, `ENDPOINT_SECRET_KEK` |
-| Event, Analytics | `AUTH_JWT_PUBLIC_KEY` |
+| API Gateway | `SPRING_PROFILES_ACTIVE=render`, `AUTH_SERVICE_URL`, `WEBHOOK_SERVICE_URL`, `EVENT_SERVICE_URL`, `ANALYTICS_SERVICE_URL`, `FRONTEND_ORIGIN`, `REDIS_HOST`, `REDIS_PORT`, `SPRING_DATA_REDIS_USERNAME`, `SPRING_DATA_REDIS_PASSWORD`, `SPRING_DATA_REDIS_SSL_ENABLED=true`, `AUTH_JWT_PUBLIC_KEY`, `API_KEY_PEPPER`, `INTERNAL_GATEWAY_SECRET`, `GATEWAY_ORIGIN_SECRET` |
+| Auth | `AUTH_JWT_PRIVATE_KEY`, `AUTH_JWT_PUBLIC_KEY`, `API_KEY_PEPPER`, `INTERNAL_GATEWAY_SECRET`, `PLATFORM_GATEWAY_ORIGIN_ENABLED=true`, `GATEWAY_ORIGIN_SECRET` |
+| Webhook | `AUTH_JWT_PUBLIC_KEY`, `ENDPOINT_SECRET_KEK`, `PLATFORM_GATEWAY_ORIGIN_ENABLED=true`, `GATEWAY_ORIGIN_SECRET` |
+| Event, Analytics | `AUTH_JWT_PUBLIC_KEY`, `PLATFORM_GATEWAY_ORIGIN_ENABLED=true`, `GATEWAY_ORIGIN_SECRET` |
 | Delivery | `ENDPOINT_SECRET_KEK`, `DELIVERY_SSRF_ENFORCE=true` |
 | Notification | `MAIL_HOST`, `MAIL_PORT`, `NOTIFICATION_MAIL_FROM` (SMTP login settings: pending) |
 | Vercel (frontend) | `VITE_API_BASE` (the Gateway's HTTPS URL; public by design, not a secret) |

@@ -18,6 +18,9 @@ import com.webhook.platform.gateway.web.GatewayHeaders;
 
 public final class StubBackend implements AutoCloseable {
 
+    /** Header the render profile sets; all values are recorded so duplicates would show. */
+    public static final String GATEWAY_ORIGIN = "X-Gateway-Origin";
+
     private final HttpServer server;
     private final AtomicInteger resolveCalls = new AtomicInteger();
     private final List<RecordedRequest> downstream = new CopyOnWriteArrayList<>();
@@ -103,7 +106,8 @@ public final class StubBackend implements AutoCloseable {
                 exchange.getRequestHeaders().getFirst("Authorization"),
                 exchange.getRequestHeaders().getFirst(GatewayHeaders.TENANT_ID),
                 exchange.getRequestHeaders().getFirst(GatewayHeaders.API_KEY),
-                exchange.getRequestHeaders().getFirst(GatewayHeaders.INTERNAL_GATEWAY_SECRET)));
+                exchange.getRequestHeaders().getFirst(GatewayHeaders.INTERNAL_GATEWAY_SECRET),
+                exchange.getRequestHeaders().get(GATEWAY_ORIGIN)));
         readBody(exchange);
         int status = "POST".equalsIgnoreCase(exchange.getRequestMethod())
                         && exchange.getRequestURI().getPath().endsWith("/register")
@@ -143,6 +147,7 @@ public final class StubBackend implements AutoCloseable {
             String authorization,
             String tenantId,
             String apiKey,
-            String internalSecret) {
+            String internalSecret,
+            List<String> gatewayOrigin) {
     }
 }
