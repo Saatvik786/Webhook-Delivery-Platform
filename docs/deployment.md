@@ -12,7 +12,7 @@
 | API Gateway | Render free web service | Only public API entry point. `SPRING_PROFILES_ACTIVE=render` |
 | Auth, Webhook, Event, Analytics | Render free web services | Reached by the Gateway over HTTPS |
 | Delivery, Notification | Render free web services | RabbitMQ consumers; no API routes. In the `render` profile the Gateway has health-only routes `/health/delivery` and `/health/notification` so the dashboard can wake them |
-| PostgreSQL | Neon (free) | One project per service database, so each service has its own database login |
+| PostgreSQL | Neon (free) | One project and branch with six databases, one per service, each owned by its own least-privilege login role (see [PostgreSQL on Neon](#postgresql-on-neon)) |
 | RabbitMQ | CloudAMQP Little Lemur (free, shared) | AMQPS (TLS) only |
 | Redis | Upstash (free) | TLS (`rediss`) only |
 | Eureka | Not deployed | Replaced in the cloud by static service URLs (see below) |
@@ -34,6 +34,7 @@ This configuration was verified locally: Eureka disabled on every service, the G
 - Work is **not lost while services sleep**: events stay in the outbox tables, messages stay in durable RabbitMQ queues, and retry state lives in PostgreSQL. Processing resumes when the service starts.
 - All Render free services in the workspace share **750 instance hours per month** (7 services awake all month would need about 5,200), so the demo runs on demand and is never kept awake artificially. Running out suspends every free service in the workspace until the next month.
 - **"Start demo backend" screen** (frontend, `VITE_DEMO_WAKE=true`): nothing is woken until a visitor clicks the button, so crawlers and link previews use no hours. It then calls the Gateway's six `/health/*` routes every 5 s until every service answers (any answer also proves the Gateway is up; the Gateway's own actuator endpoints are outside its CORS rules), and opens the dashboard. While the visitor keeps interacting, it repeats those calls every 5 minutes so the RabbitMQ workers don't fall asleep mid-demo; after 30 minutes without interaction it stops, and the services sleep 15 minutes later. One visit costs roughly 2–3.5 instance hours (seven services for the start-up, the visit and the idle period), about 200–350 visits a month.
+- Neon's free plan suspends the database compute after 5 minutes without queries (this cannot be turned off) and starts it again on the next connection. The compute is capped at 0.25 CU, so the plan's 100 CU-hours per month cover about 400 active hours; it is only busy while Render services are awake.
 - Measured under the limits: peak memory 285–347 MiB per service (512 MiB limit), startup 163–211 s, full workflow (success, retries up to the 10-minute step, exhaustion, replay, analytics, email) passing.
 
 ## Security: implemented vs. planned
@@ -57,6 +58,28 @@ Verified locally on the cloud configuration (images built with `Dockerfile.rende
 ### Client IP and per-IP rate limiting on Render
 
 Render's documentation says traffic passes through Cloudflare and Render's load balancer, so the app sees the proxy's address, and that the client IP is in `X-Forwarded-For`. It does not say whether a client-supplied `X-Forwarded-For` is replaced or appended to, and Spring's forwarded-header support uses the leftmost (client-controllable) entry. The Gateway therefore keeps using the connection's remote address. On Render this most likely makes all clients share the per-IP limit on register, login and refresh (10 per minute in total), which is a known demo limitation. Trusting a forwarded header needs an observed test on a deployed instance first (send a forged `X-Forwarded-For`, log what arrives, count the hops Render appends).
+
+### PostgreSQL on Neon
+
+One Neon project (free plan, PostgreSQL 18) with a single branch holds six databases. Each is owned by its own login role, and services connect only with that role:
+
+| Database | Owner and login role |
+|---|---|
+| `auth_db` | `auth_svc` |
+| `webhook_db` | `webhook_svc` |
+| `event_db` | `event_svc` |
+| `delivery_db` | `delivery_svc` |
+| `notification_db` | `notification_svc` |
+| `analytics_db` | `analytics_svc` |
+
+- **Least privilege:** the roles were created with SQL, so they are not members of `neon_superuser` (roles created in the Neon Console are). They have no SUPERUSER, CREATEDB, CREATEROLE, REPLICATION or BYPASSRLS, are `NOINHERIT`, belong to no other role, and are limited to 10 connections each.
+- **Migrations:** each role owns its database, so Flyway can create and change tables in that database's `public` schema (since PostgreSQL 15 only the database owner can). No other service role can.
+- **Isolation:** `PUBLIC` access was revoked on every service database; only its owner and the admin role (CONNECT only) can connect. Verified with real logins: each role connects to its own database and is refused (`permission denied for database`) by the others.
+- **Admin role:** `neondb_owner`, Neon's default role (a member of `neon_superuser`, which can read and write all data), is used only for administration and never by a service. It holds the ADMIN option on the six roles because it created them.
+- **Passwords:** generated by Neon ("Reset password" in the Console). They never appeared in SQL, scripts or this repository and are set only as Render environment variables. Anyone with access to the Neon project can view them there.
+- **Connections:** services use the direct (non-pooled) host, because Flyway relies on session-level locks that a transaction-mode pooler does not keep, with TLS and SCRAM channel binding (see Configuration below). `sslmode=verify-full` checks Neon's certificate against the JVM's trusted CAs; confirm it with a connection test before deploying and fall back to `sslmode=require&channelBinding=require` if the certificate chain is not trusted.
+- **Exceptions:** Neon's default `neondb` database (left unchanged; `PUBLIC` keeps CONNECT and TEMP) and its `postgres` system database (owned by Neon, cannot be restricted) accept connections from any login role. Service roles cannot create or read tables in either; they can create temporary tables and see role and database names in the system catalogs.
+- **Limitations:** all six databases share one compute, capped at 0.25 CU, plus the free plan's 100 CU-hours per month and 1 GB of storage. Local development and tests use PostgreSQL 16.
 
 ### RabbitMQ permissions
 
@@ -86,7 +109,7 @@ Secrets are set in the Render dashboard (or Vercel for the frontend). Nothing be
 | Service | Variables |
 |---|---|
 | All Render services | `EUREKA_CLIENT_ENABLED=false`, `TRACING_ENABLED=false` |
-| Services with a database | `SPRING_DATASOURCE_URL` (`jdbc:postgresql://<neon-host>/<db>?sslmode=require`), `POSTGRES_USER`, `POSTGRES_PASSWORD`, `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=3` |
+| Services with a database | `SPRING_DATASOURCE_URL` (`jdbc:postgresql://<neon-direct-host>/<service>_db?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory&channelBinding=require`; the direct host, not the `-pooler` one; the JDBC driver ignores the `channel_binding` spelling), `POSTGRES_USER=<service>_svc` (never `neondb_owner`), `POSTGRES_PASSWORD` (that role's password), `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=3` |
 | Services using RabbitMQ | `RABBITMQ_HOST`, `RABBITMQ_PORT=5671`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD`, `RABBITMQ_VHOST`, `SPRING_RABBITMQ_SSL_ENABLED=true` |
 | API Gateway | `SPRING_PROFILES_ACTIVE=render`, `AUTH_SERVICE_URL`, `WEBHOOK_SERVICE_URL`, `EVENT_SERVICE_URL`, `ANALYTICS_SERVICE_URL`, `FRONTEND_ORIGIN`, `REDIS_HOST`, `REDIS_PORT`, `SPRING_DATA_REDIS_USERNAME`, `SPRING_DATA_REDIS_PASSWORD`, `SPRING_DATA_REDIS_SSL_ENABLED=true`, `AUTH_JWT_PUBLIC_KEY`, `API_KEY_PEPPER`, `INTERNAL_GATEWAY_SECRET`, `GATEWAY_ORIGIN_SECRET`, `DELIVERY_SERVICE_URL`, `NOTIFICATION_SERVICE_URL` (health-only wake routes) |
 | Auth | `AUTH_JWT_PRIVATE_KEY`, `AUTH_JWT_PUBLIC_KEY`, `API_KEY_PEPPER`, `INTERNAL_GATEWAY_SECRET`, `PLATFORM_GATEWAY_ORIGIN_ENABLED=true`, `GATEWAY_ORIGIN_SECRET` |
