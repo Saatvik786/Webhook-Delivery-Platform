@@ -448,7 +448,7 @@ services:
       - key: NOTIFICATION_SERVICE_URL
         value: "https://wdp-notification.onrender.com"
       - key: FRONTEND_ORIGIN
-        value: "https://webhook-platform-demo.vercel.app"
+        value: "https://webhook-delivery-platform-psi.vercel.app"
       # Upstash Redis (TLS) for the rate limiter. Use the main token, not the read-only one.
       - key: REDIS_HOST
         sync: false
